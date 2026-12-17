@@ -1,0 +1,6 @@
+{
+  "name": "Vitalia",
+  "description": "Nutrición personalizada, menús para diabetes/sobrepeso/fitness, fisioterapia guiada, sincronización de pasos, coach IA y recordatorios inteligentes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

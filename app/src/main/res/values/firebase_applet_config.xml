@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-vitalia-0706a596-8f91-4e19-93ca-38272f79bf10</string>
+    <string name="recaptcha_site_key" translatable="false">6LcUcUkuAAAAAPSQRkR2NT0kqnm4kiYlrjjHqPtO</string>
+</resources>

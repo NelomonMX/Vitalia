@@ -1,0 +1,192 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User health profile, metabolic goals, and personalized daily calorie/macro targets.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "goalType": {
+          "type": "string",
+          "enum": ["DIABETES", "WEIGHT_LOSS", "FITNESS"],
+          "description": "Primary nutrition and health goal"
+        },
+        "age": { "type": "integer" },
+        "weightKg": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"] },
+        "activityLevel": {
+          "type": "string",
+          "enum": ["SEDENTARY", "LIGHT", "MODERATE", "ACTIVE"]
+        },
+        "dailyCalorieTarget": { "type": "integer" },
+        "proteinTargetG": { "type": "integer" },
+        "carbsTargetG": { "type": "integer" },
+        "fatTargetG": { "type": "integer" },
+        "waterTargetMl": { "type": "integer" },
+        "stepsTarget": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "longestStreakDays": { "type": "integer" },
+        "streakFreezeTokens": { "type": "integer" },
+        "lastActiveDateKey": { "type": "string" },
+        "previousBrokenStreak": { "type": "integer" },
+        "tutorialCompleted": { "type": "boolean" },
+        "invitesSentCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "displayName", "goalType", "age", "weightKg", "heightCm",
+        "gender", "activityLevel", "dailyCalorieTarget", "proteinTargetG",
+        "carbsTargetG", "fatTargetG", "waterTargetMl", "stepsTarget", "createdAt", "updatedAt"
+      ]
+    },
+    "MealLog": {
+      "title": "MealLog",
+      "description": "Individual logged meal with calories, macros, fiber, and glycemic load tag.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string", "description": "YYYY-MM-DD local date key" },
+        "name": { "type": "string" },
+        "mealSlot": { "type": "string", "enum": ["DESAYUNO", "ALMUERZO", "CENA", "SNACK"] },
+        "calories": { "type": "integer" },
+        "proteinG": { "type": "integer" },
+        "carbsG": { "type": "integer" },
+        "fatG": { "type": "integer" },
+        "fiberG": { "type": "integer" },
+        "glycemicTag": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "name", "mealSlot", "calories",
+        "proteinG", "carbsG", "fatG", "fiberG", "glycemicTag", "createdAt", "updatedAt"
+      ]
+    },
+    "DailyLog": {
+      "title": "DailyLog",
+      "description": "Daily hydration, step count, and active calorie summary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "waterMl": { "type": "integer" },
+        "steps": { "type": "integer" },
+        "activeCalories": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "waterMl", "steps", "activeCalories", "createdAt", "updatedAt"]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "Integrated grocery shopping list item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "quantity": { "type": "string" },
+        "category": { "type": "string" },
+        "checked": { "type": "boolean" },
+        "recipeName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "quantity", "category", "checked", "createdAt", "updatedAt"]
+    },
+    "CustomRecipe": {
+      "title": "CustomRecipe",
+      "description": "Personalized AI-generated or saved healthy recipe.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "goalCategory": { "type": "string", "enum": ["DIABETES", "WEIGHT_LOSS", "FITNESS"] },
+        "prepMinutes": { "type": "integer" },
+        "calories": { "type": "integer" },
+        "proteinG": { "type": "integer" },
+        "carbsG": { "type": "integer" },
+        "fatG": { "type": "integer" },
+        "fiberG": { "type": "integer" },
+        "glycemicNote": { "type": "string" },
+        "ingredients": { "type": "array" },
+        "steps": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "title", "goalCategory", "prepMinutes", "calories",
+        "proteinG", "carbsG", "fatG", "fiberG", "glycemicNote",
+        "ingredients", "steps", "createdAt", "updatedAt"
+      ]
+    },
+    "RehabLog": {
+      "title": "RehabLog",
+      "description": "Completed physiotherapy session log with pain check-in.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "protocolId": { "type": "string" },
+        "protocolTitle": { "type": "string" },
+        "conditionCategory": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "painBefore": { "type": "integer" },
+        "painAfter": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "protocolId", "protocolTitle", "conditionCategory",
+        "durationMinutes", "painBefore", "painAfter", "dateKey", "createdAt", "updatedAt"
+      ]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Unlocked medal or badge earned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "badgeId": { "type": "string" },
+        "title": { "type": "string" },
+        "tier": { "type": "string", "enum": ["BRONZE", "SILVER", "GOLD", "PLATINUM"] },
+        "unlockedYear": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "badgeId", "title", "tier", "unlockedYear", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user nutrition profile and daily targets"
+    },
+    "/users/{userId}/mealLogs/{mealId}": {
+      "schema": { "$ref": "#/entities/MealLog" },
+      "description": "User logged meals and macros"
+    },
+    "/users/{userId}/dailyLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyLog" },
+      "description": "Daily hydration, steps, and active calories"
+    },
+    "/users/{userId}/shoppingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "User grocery shopping list items"
+    },
+    "/users/{userId}/customRecipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/CustomRecipe" },
+      "description": "Saved personalized AI recipes"
+    },
+    "/users/{userId}/rehabLogs/{logId}": {
+      "schema": { "$ref": "#/entities/RehabLog" },
+      "description": "Physiotherapy session history and pain scores"
+    },
+    "/users/{userId}/achievements/{badgeId}": {
+      "schema": { "$ref": "#/entities/Achievement" },
+      "description": "Unlocked user medals, badges, and achievements"
+    }
+  }
+}
