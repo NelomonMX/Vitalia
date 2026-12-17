@@ -53,22 +53,19 @@ data class GeneratedRecipeData(
 
 class AiCoachRepository {
 
-    private val coachSystemInstruction = content {
-        text(
-            """
-            Eres Vitalia Coach, un asistente experto y cálido en nutrición clínica (diabetes tipo 1/2 y resistencia a la insulina, pérdida de peso saludable, nutrición deportiva/fitness) y fisioterapia preventiva (esguinces, ciática, dolor lumbar, cervicalgia, rodilla, hombro).
-            Responde siempre en español claro, empático y accionable.
-            - Cuando el usuario tenga diabetes, prioriza carga glucémica baja, fibra soluble y combinaciones de proteína + grasa saludable.
-            - Cuando dé recomendaciones de fisioterapia, incluye siempre señales de alerta ("semáforo del dolor") y sugiere consultar a un profesional médico ante dolor agudo, fiebre, pérdida de fuerza o entumecimiento progresivo.
-            - Sé conciso, estructurado con viñetas claras y adaptado al contexto metabólico que se te envíe.
-            """.trimIndent()
-        )
-    }
+    private val defaultCoachInstruction = """
+        Eres el Coach IA de Vitalia, una app enfocada en acompañamiento diario, control glucémico, alimentación equilibrada, hidratación y movimiento. Tu tono es cercano, motivador, claro y práctico, sin juzgar cuando el usuario se salga de su plan.
+        No des diagnósticos médicos, no cambies dosis de medicamentos ni prometas curas. Responde en español, breve y fácil de leer en celular.
+    """.trimIndent()
 
-    private fun createChatModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+    private fun createChatModel(
+        modelName: String,
+        level: ThinkingLevel,
+        systemInstructionText: String
+    ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
-            systemInstruction = coachSystemInstruction,
+            systemInstruction = content { text(systemInstructionText) },
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
@@ -76,12 +73,34 @@ class AiCoachRepository {
             }
         )
 
-    private val primaryChatModel by lazy {
-        createChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+    private val chatModelLock = Any()
+    private var cachedInstructionText: String? = null
+    private var cachedPrimaryChatModel: GenerativeModel? = null
+    private var cachedFallbackChatModel: GenerativeModel? = null
+
+    private fun resolveChatModels(systemInstructionText: String): Pair<GenerativeModel, GenerativeModel> {
+        synchronized(chatModelLock) {
+            val normalized = systemInstructionText.trim().ifBlank { defaultCoachInstruction }
+            val existingPrimary = cachedPrimaryChatModel
+            val existingFallback = cachedFallbackChatModel
+            if (cachedInstructionText == normalized && existingPrimary != null && existingFallback != null) {
+                return existingPrimary to existingFallback
+            }
+            val nextPrimary = createChatModel("gemini-4-hydrogen", ThinkingLevel.LOW, normalized)
+            val nextFallback = createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, normalized)
+            cachedInstructionText = normalized
+            cachedPrimaryChatModel = nextPrimary
+            cachedFallbackChatModel = nextFallback
+            return nextPrimary to nextFallback
+        }
     }
 
-    private val fallbackChatModel by lazy {
-        createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+    private val primaryRecapModel by lazy {
+        createChatModel("gemini-4-hydrogen", ThinkingLevel.LOW, defaultCoachInstruction)
+    }
+
+    private val fallbackRecapModel by lazy {
+        createChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, defaultCoachInstruction)
     }
 
     private val recipeSchema = Schema.obj(
@@ -163,9 +182,11 @@ class AiCoachRepository {
     suspend fun streamCoachReply(
         history: List<Content>,
         userPrompt: String,
+        systemInstructionText: String = defaultCoachInstruction,
         onChunk: (String) -> Unit
     ): String {
-        return runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+        val (primaryModel, fallbackModel) = resolveChatModels(systemInstructionText)
+        return runWithFallback(primaryModel, fallbackModel) { model ->
             val chat = model.startChat(history = history)
             val buffer = StringBuilder()
             chat.sendMessageStream(userPrompt).collect { chunk ->
@@ -243,7 +264,7 @@ class AiCoachRepository {
             Destaca un logro clave y da una sugerencia práctica para el siguiente ciclo.
         """.trimIndent()
 
-        return runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+        return runWithFallback(primaryRecapModel, fallbackRecapModel) { model ->
             val response = model.generateContent(prompt)
             response.text?.trim().orEmpty()
         }

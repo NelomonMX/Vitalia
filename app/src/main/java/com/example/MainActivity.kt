@@ -250,6 +250,7 @@ fun VitaliaMainApp(
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val linkAccountPrompt by viewModel.linkAccountPrompt.collectAsStateWithLifecycle()
     val welcomeBackState by viewModel.welcomeBackState.collectAsStateWithLifecycle()
+    val lastWaterAddedDelta by viewModel.lastWaterAddedDelta.collectAsStateWithLifecycle()
 
     var showTutorialDialog by remember { mutableStateOf(false) }
     var isLinkingGoogle by remember { mutableStateOf(false) }
@@ -556,7 +557,11 @@ fun VitaliaMainApp(
                                             }
                                     },
                                     onRequestLinkGoogle = viewModel::requestLinkAccountPrompt,
+                                    lastWaterAddedDelta = lastWaterAddedDelta,
                                     onAdjustWater = viewModel::adjustWater,
+                                    onUndoWater = viewModel::undoLastWater,
+                                    onAddGlucose = viewModel::addGlucoseLog,
+                                    onDeleteGlucose = viewModel::deleteGlucoseLog,
                                     onAddManualMeal = { name, slot, kcal, p, c, f ->
                                         viewModel.logCustomMeal(name, slot, kcal, p, c, f)
                                     },
@@ -622,9 +627,16 @@ fun VitaliaMainApp(
 
                             composable(ROUTE_COACH) {
                                 AiCoachScreen(
+                                    profile = data.profile,
+                                    coachPersona = preferences.coachPersona,
+                                    todayWaterMl = data.todayWaterMl,
+                                    latestTodayGlucose = data.latestTodayGlucose,
                                     messages = coachMessages,
                                     streamState = coachStreamState,
-                                    onSendMessage = viewModel::sendCoachMessage
+                                    onSendMessage = viewModel::sendCoachMessage,
+                                    onShareTodayProgress = { viewModel.shareTodayProgressWithCoach() },
+                                    onSaveCoachConfig = viewModel::updateCoachConfiguration,
+                                    onResetChat = viewModel::resetCoachConversation
                                 )
                             }
 

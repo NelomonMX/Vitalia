@@ -69,6 +69,9 @@ class VitaliaRepository(
     fun observeAchievements(userId: String): Flow<List<AchievementRecord>> =
         observeCollection(userId, "achievements", AchievementRecord::class.java)
 
+    fun observeGlucoseLogs(userId: String): Flow<List<GlucoseLog>> =
+        observeCollection(userId, "glucoseLogs", GlucoseLog::class.java)
+
     private fun <T : Any> observeCollection(
         userId: String,
         subcollection: String,
@@ -533,6 +536,50 @@ class VitaliaRepository(
         }
     }
 
+    suspend fun addGlucoseLog(log: GlucoseLog): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "anon"}/glucoseLogs"
+        return try {
+            val uid = requireUserId()
+            val docRef = userDoc(uid).collection("glucoseLogs").document()
+            path = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "dateKey" to log.dateKey.ifBlank { todayDateKey() },
+                "valueMgDl" to log.valueMgDl.coerceIn(20, 600),
+                "moment" to log.resolvedMoment().name,
+                "timeLabel" to log.timeLabel.trim().ifBlank { "12:00" }.take(16),
+                "note" to log.note.trim().take(120),
+                "timestampMs" to log.timestampMs.coerceAtLeast(0L),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteGlucoseLog(logId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "anon"}/glucoseLogs/$logId"
+        return try {
+            val uid = requireUserId()
+            require(logId.isNotBlank())
+            val docRef = userDoc(uid).collection("glucoseLogs").document(logId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun recordDailyStreakActivity(todayKey: String = todayDateKey()): Result<StreakCalculator.StreakTransition> {
         var path = "users/${auth.currentUser?.uid ?: "anon"}"
         return try {
@@ -678,8 +725,9 @@ class VitaliaRepository(
         return try {
             requireUserId()
             if (guest.meals.isEmpty() && guest.dailyLogs.isEmpty() && guest.rehabLogs.isEmpty() &&
-                !guest.profile.tutorialCompleted && guest.profile.invitesSentCount == 0 &&
-                guest.profile.streakDays == 0 && guest.customRecipes.isEmpty() && guest.shoppingItems.isEmpty()
+                guest.glucoseLogs.isEmpty() && !guest.profile.tutorialCompleted &&
+                guest.profile.invitesSentCount == 0 && guest.profile.streakDays == 0 &&
+                guest.customRecipes.isEmpty() && guest.shoppingItems.isEmpty()
             ) {
                 return Result.success(Unit)
             }
@@ -690,6 +738,7 @@ class VitaliaRepository(
                 if (d.steps > 0) syncDailyActivity(d.dateKey, d.steps, d.activeCalories)
             }
             guest.rehabLogs.forEach { addRehabLog(it) }
+            guest.glucoseLogs.forEach { addGlucoseLog(it) }
             guest.customRecipes.forEach { saveCustomRecipe(it) }
             if (guest.shoppingItems.isNotEmpty()) {
                 addShoppingItems(

@@ -10,12 +10,17 @@ import com.example.data.AiCoachRepository
 import com.example.data.AnnualRecapSummary
 import com.example.data.BadgeCatalog
 import com.example.data.BadgeProgress
+import com.example.data.CoachInstructionBuilder
+import com.example.data.CoachPersonaSettings
+import com.example.data.CoachSupportStyle
 import com.example.data.CuratedRecipe
 import com.example.data.CustomRecipe
 import com.example.data.DailyLog
 import com.example.data.DayProgressSummary
 import com.example.data.Gender
 import com.example.data.GeneratedRecipeData
+import com.example.data.GlucoseLog
+import com.example.data.GlucoseMoment
 import com.example.data.HealthSyncManager
 import com.example.data.HealthSyncSnapshot
 import com.example.data.LocalGuestStore
@@ -95,6 +100,8 @@ data class VitaliaDashboardData(
     val customRecipes: List<CustomRecipe>,
     val rehabLogs: List<RehabLog>,
     val achievements: List<AchievementRecord>,
+    val todayGlucoseLogs: List<GlucoseLog>,
+    val latestTodayGlucose: GlucoseLog?,
     val badgeProgressList: List<BadgeProgress>,
     val annualRecap: AnnualRecapSummary
 )
@@ -136,6 +143,9 @@ class VitaliaViewModel(
 
     private val _welcomeBackState = MutableStateFlow<WelcomeBackState?>(null)
     val welcomeBackState: StateFlow<WelcomeBackState?> = _welcomeBackState.asStateFlow()
+
+    private val _lastWaterAddedDelta = MutableStateFlow<Int?>(null)
+    val lastWaterAddedDelta: StateFlow<Int?> = _lastWaterAddedDelta.asStateFlow()
 
     private var hasPromptedGuestLink = false
     private var hasCheckedWelcomeBack = false
@@ -187,6 +197,7 @@ class VitaliaViewModel(
             customRecipes = guest.customRecipes,
             rehabLogs = guest.rehabLogs,
             achievements = guest.achievements,
+            glucoseLogs = guest.glucoseLogs,
             health = health,
             selectedYear = selectedYear
         )
@@ -210,14 +221,15 @@ class VitaliaViewModel(
         combine(
             repository.observeRehabLogs(currentUserId),
             repository.observeAchievements(currentUserId),
+            repository.observeGlucoseLogs(currentUserId),
             _healthSnapshot,
             _selectedRecapYear
-        ) { rehabLogs, achievements, health, selectedYear ->
-            CombinedPartB(rehabLogs, achievements, health, selectedYear)
+        ) { rehabLogs, achievements, glucoseLogs, health, selectedYear ->
+            CombinedPartB(rehabLogs, achievements, glucoseLogs, health, selectedYear)
         }
     } else {
         MutableStateFlow(
-            CombinedPartB(emptyList(), emptyList(), _healthSnapshot.value, LocalDate.now().year)
+            CombinedPartB(emptyList(), emptyList(), emptyList(), _healthSnapshot.value, LocalDate.now().year)
         )
     }
 
@@ -239,6 +251,7 @@ class VitaliaViewModel(
             customRecipes = partA.customRecipes,
             rehabLogs = partB.rehabLogs,
             achievements = partB.achievements,
+            glucoseLogs = partB.glucoseLogs,
             health = partB.health,
             selectedYear = partB.selectedYear
         )
@@ -271,8 +284,9 @@ class VitaliaViewModel(
                 val pendingGuest = localGuestStore.current()
                 val importRes = repository.importGuestSnapshot(pendingGuest)
                 if (importRes.isSuccess && (pendingGuest.meals.isNotEmpty() || pendingGuest.dailyLogs.isNotEmpty() ||
-                        pendingGuest.rehabLogs.isNotEmpty() || pendingGuest.profile.tutorialCompleted ||
-                        pendingGuest.profile.streakDays > 0 || pendingGuest.profile.invitesSentCount > 0)
+                        pendingGuest.rehabLogs.isNotEmpty() || pendingGuest.glucoseLogs.isNotEmpty() ||
+                        pendingGuest.profile.tutorialCompleted || pendingGuest.profile.streakDays > 0 ||
+                        pendingGuest.profile.invitesSentCount > 0)
                 ) {
                     localGuestStore.clear()
                     _statusMessage.value = "Tu actividad local se guardó en tu cuenta de Google."
@@ -293,11 +307,15 @@ class VitaliaViewModel(
         customRecipes: List<CustomRecipe>,
         rehabLogs: List<RehabLog>,
         achievements: List<AchievementRecord>,
+        glucoseLogs: List<GlucoseLog>,
         health: HealthSyncSnapshot,
         selectedYear: Int
     ): VitaliaDashboardData {
         val todayKey = VitaliaRepository.todayDateKey()
         val todayMeals = meals.filter { it.dateKey == todayKey }
+        val todayGlucose = glucoseLogs
+            .filter { it.dateKey == todayKey }
+            .sortedByDescending { it.timestampMs }
         val dailyByDate = dailyLogs.associateBy { it.dateKey }
         val todayLog = dailyByDate[todayKey]
 
@@ -375,6 +393,8 @@ class VitaliaViewModel(
             customRecipes = customRecipes,
             rehabLogs = rehabLogs,
             achievements = achievements,
+            todayGlucoseLogs = todayGlucose,
+            latestTodayGlucose = todayGlucose.firstOrNull(),
             badgeProgressList = badges,
             annualRecap = recap
         )
@@ -678,6 +698,9 @@ class VitaliaViewModel(
     fun adjustWater(deltaMl: Int) {
         viewModelScope.launch {
             val today = VitaliaRepository.todayDateKey()
+            if (deltaMl > 0) {
+                _lastWaterAddedDelta.value = deltaMl
+            }
             if (currentUserId != null) {
                 val result = repository.adjustWater(today, deltaMl)
                 if (result.isSuccess && deltaMl > 0) {
@@ -715,6 +738,79 @@ class VitaliaViewModel(
                     snap.copy(profile = nextProfile, dailyLogs = updatedDaily)
                 }
                 if (deltaMl > 0) triggerGuestSavePrompt("tu hidratación")
+            }
+        }
+    }
+
+    fun undoLastWater() {
+        val lastDelta = _lastWaterAddedDelta.value ?: 250
+        _lastWaterAddedDelta.value = null
+        adjustWater(-lastDelta)
+        _statusMessage.value = "Se revirtió -$lastDelta ml de agua."
+    }
+
+    fun addGlucoseLog(
+        valueMgDl: Int,
+        moment: GlucoseMoment,
+        timeLabel: String,
+        note: String
+    ) {
+        viewModelScope.launch {
+            val today = VitaliaRepository.todayDateKey()
+            val nowTime = java.time.LocalTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+            val log = GlucoseLog(
+                id = UUID.randomUUID().toString(),
+                userId = currentUserId ?: "guest_local",
+                dateKey = today,
+                valueMgDl = valueMgDl.coerceIn(20, 600),
+                moment = moment.name,
+                timeLabel = timeLabel.trim().ifBlank { nowTime }.take(16),
+                note = note.trim().take(120),
+                timestampMs = System.currentTimeMillis()
+            )
+            if (currentUserId != null) {
+                val res = repository.addGlucoseLog(log)
+                if (res.isSuccess) {
+                    repository.recordDailyStreakActivity(today)
+                    _statusMessage.value = "Glucosa registrada: ${log.valueMgDl} mg/dL (${moment.label})"
+                } else {
+                    _statusMessage.value = "No se pudo guardar el registro de glucosa."
+                }
+            } else {
+                localGuestStore.update { snap ->
+                    val st = StreakCalculator.advanceOnActivity(snap.profile, today)
+                    snap.copy(
+                        profile = snap.profile.copy(
+                            streakDays = st.streakDays,
+                            longestStreakDays = st.longestStreakDays,
+                            streakFreezeTokens = st.streakFreezeTokens,
+                            lastActiveDateKey = st.lastActiveDateKey,
+                            previousBrokenStreak = st.previousBrokenStreak
+                        ),
+                        glucoseLogs = snap.glucoseLogs + log
+                    )
+                }
+                _statusMessage.value = "Glucosa guardada localmente: ${log.valueMgDl} mg/dL (${moment.label})"
+                triggerGuestSavePrompt("tu registro de glucosa")
+            }
+        }
+    }
+
+    fun deleteGlucoseLog(logId: String) {
+        viewModelScope.launch {
+            if (currentUserId != null) {
+                val res = repository.deleteGlucoseLog(logId)
+                _statusMessage.value = if (res.isSuccess) {
+                    "Registro de glucosa eliminado."
+                } else {
+                    "No se pudo eliminar el registro."
+                }
+            } else {
+                localGuestStore.update { snap ->
+                    snap.copy(glucoseLogs = snap.glucoseLogs.filterNot { it.id == logId })
+                }
+                _statusMessage.value = "Registro de glucosa eliminado."
             }
         }
     }
@@ -1063,14 +1159,132 @@ class VitaliaViewModel(
         }
     }
 
+    fun updateCoachConfiguration(
+        settings: CoachPersonaSettings,
+        caloriesTarget: Int? = null,
+        waterTargetMl: Int? = null,
+        proteinTargetG: Int? = null,
+        carbsTargetG: Int? = null,
+        fatTargetG: Int? = null
+    ) {
+        viewModelScope.launch {
+            preferencesRepository.updateCoachPersona(settings)
+            val currentProfile = (dashboardState.value as? UiState.Success)?.data?.profile
+            if (currentProfile != null && (caloriesTarget != null || waterTargetMl != null || proteinTargetG != null || carbsTargetG != null || fatTargetG != null)) {
+                val safeCal = (caloriesTarget ?: currentProfile.dailyCalorieTarget).coerceIn(800, 8000)
+                val safeWater = (waterTargetMl ?: currentProfile.waterTargetMl).coerceIn(500, 8000)
+                val safeProt = (proteinTargetG ?: currentProfile.proteinTargetG).coerceIn(20, 500)
+                val safeCarbs = (carbsTargetG ?: currentProfile.carbsTargetG).coerceIn(20, 800)
+                val safeFat = (fatTargetG ?: currentProfile.fatTargetG).coerceIn(15, 300)
+
+                val changed = safeCal != currentProfile.dailyCalorieTarget ||
+                    safeWater != currentProfile.waterTargetMl ||
+                    safeProt != currentProfile.proteinTargetG ||
+                    safeCarbs != currentProfile.carbsTargetG ||
+                    safeFat != currentProfile.fatTargetG
+
+                if (changed) {
+                    val updatedProfile = currentProfile.copy(
+                        dailyCalorieTarget = safeCal,
+                        waterTargetMl = safeWater,
+                        proteinTargetG = safeProt,
+                        carbsTargetG = safeCarbs,
+                        fatTargetG = safeFat
+                    )
+                    if (currentUserId != null) {
+                        repository.saveProfile(updatedProfile)
+                    } else {
+                        localGuestStore.update { snap -> snap.copy(profile = updatedProfile) }
+                    }
+                }
+            }
+            _statusMessage.value = "Instrucciones del Coach guardadas (${settings.style.label})."
+        }
+    }
+
+    fun resetCoachConversation() {
+        chatHistory.clear()
+        val dash = (dashboardState.value as? UiState.Success)?.data
+        val styleLabel = preferencesState.value.coachPersona.style.label
+        val greeting = if (dash != null) {
+            val p = dash.profile
+            "¡Listo! Nueva conversación iniciada con estilo \"$styleLabel\" y tus metas (${p.dailyCalorieTarget} kcal · ${p.waterTargetMl} ml · ${p.proteinTargetG}g P / ${p.carbsTargetG}g C / ${p.fatTargetG}g G). ¿En qué te ayudo ahora?"
+        } else {
+            "¡Listo! Nueva conversación iniciada con tu estilo \"$styleLabel\". ¿Cómo te sientes hoy?"
+        }
+        _coachMessages.value = listOf(
+            CoachChatMessage(
+                id = "welcome_${System.currentTimeMillis()}",
+                isUser = false,
+                text = greeting
+            )
+        )
+        _coachStreamState.value = UiState.Success("")
+    }
+
+    fun shareTodayProgressWithCoach(): Boolean {
+        val currentDash = (dashboardState.value as? UiState.Success)?.data
+        if (currentDash == null) {
+            _statusMessage.value = "Cargando tus datos de hoy..."
+            return false
+        }
+        val hasWater = currentDash.todayWaterMl > 0
+        val latestGlucose = currentDash.latestTodayGlucose
+        if (!hasWater && latestGlucose == null) {
+            val tipMsg = CoachChatMessage(
+                id = "tip_no_data_${System.currentTimeMillis()}",
+                isUser = false,
+                text = "Aún no registras agua ni glucosa hoy en Inicio. Suma tu primer vaso (+250 ml) o guarda una lectura en + Glucosa y aquí analizamos tus números paso a paso."
+            )
+            _coachMessages.value = _coachMessages.value + tipMsg
+            _statusMessage.value = "Aún no hay agua o glucosa registrada hoy en Inicio."
+            return false
+        }
+
+        val p = currentDash.profile
+        val waterPart = "Hidratación de hoy: ${currentDash.todayWaterMl} / ${p.waterTargetMl} ml"
+        val glucosePart = if (latestGlucose != null) {
+            val notePart = latestGlucose.note.takeIf { it.isNotBlank() }?.let { " (nota: $it)" }.orEmpty()
+            "Última glucosa registrada hoy: ${latestGlucose.valueMgDl} mg/dL · Momento: ${latestGlucose.resolvedMoment().label} · Hora: ${latestGlucose.timeLabel}$notePart"
+        } else {
+            "Glucosa: aún sin registro hoy"
+        }
+        val nutritionPart = if (currentDash.todayCalories > 0) {
+            "\n- Nutrición de hoy: ${currentDash.todayCalories} / ${p.dailyCalorieTarget} kcal · Proteína ${currentDash.todayProteinG}g · Carbs ${currentDash.todayCarbsG}g · Grasas ${currentDash.todayFatG}g"
+        } else {
+            ""
+        }
+
+        val autoMessage = """
+            Comparto mi progreso de hoy:
+            - $waterPart
+            - $glucosePart$nutritionPart
+            ¿Cómo ves mi avance hoy y qué paso sencillo me sugieres ahora?
+        """.trimIndent()
+
+        sendCoachMessage(autoMessage)
+        return true
+    }
+
     fun sendCoachMessage(userInput: String) {
         val trimmed = userInput.trim()
         if (trimmed.isEmpty()) return
 
         val currentDash = (dashboardState.value as? UiState.Success)?.data
+        val activeProfile = currentDash?.profile ?: UserProfile()
+        val activePersona = preferencesState.value.coachPersona
+        val systemInstructionText = CoachInstructionBuilder.buildSystemInstruction(
+            profile = activeProfile,
+            settings = activePersona
+        )
+
         val contextBanner = if (currentDash != null) {
             val p = currentDash.profile
-            "[Contexto del usuario: Meta=${p.resolvedGoal().label}, Calorías hoy=${currentDash.todayCalories}/${p.dailyCalorieTarget} kcal, Proteína=${currentDash.todayProteinG}/${p.proteinTargetG}g, Carbs=${currentDash.todayCarbsG}/${p.carbsTargetG}g, Agua=${currentDash.todayWaterMl}/${p.waterTargetMl}ml, Pasos=${currentDash.todaySteps}/${p.stepsTarget}, Racha=${currentDash.streakStatus.currentStreak} días]\n"
+            val recentRehab = currentDash.rehabLogs.firstOrNull()?.protocolTitle?.let { ", Última fisio=$it" }.orEmpty()
+            val glucoseCtx = currentDash.latestTodayGlucose?.let {
+                ", Última glucosa=${it.valueMgDl} mg/dL (${it.resolvedMoment().label}, ${it.timeLabel})"
+            }.orEmpty()
+            "[Estado actual de hoy: Meta=${p.resolvedGoal().label}, Calorías=${currentDash.todayCalories}/${p.dailyCalorieTarget} kcal, Proteína=${currentDash.todayProteinG}/${p.proteinTargetG}g, Carbs=${currentDash.todayCarbsG}/${p.carbsTargetG}g, Grasas=${currentDash.todayFatG}/${p.fatTargetG}g, Agua=${currentDash.todayWaterMl}/${p.waterTargetMl}ml, Pasos=${currentDash.todaySteps}/${p.stepsTarget}, Racha=${currentDash.streakStatus.currentStreak} días$glucoseCtx$recentRehab]\n"
         } else {
             ""
         }
@@ -1087,7 +1301,8 @@ class VitaliaViewModel(
                 val promptWithContext = contextBanner + trimmed
                 val reply = aiRepository.streamCoachReply(
                     history = chatHistory.toList(),
-                    userPrompt = promptWithContext
+                    userPrompt = promptWithContext,
+                    systemInstructionText = systemInstructionText
                 ) { partial ->
                     _coachStreamState.value = UiState.Success(partial)
                     _coachMessages.value = _coachMessages.value.map { msg ->
@@ -1275,6 +1490,7 @@ class VitaliaViewModel(
     private data class CombinedPartB(
         val rehabLogs: List<RehabLog>,
         val achievements: List<AchievementRecord>,
+        val glucoseLogs: List<GlucoseLog>,
         val health: HealthSyncSnapshot,
         val selectedYear: Int
     )

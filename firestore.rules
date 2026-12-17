@@ -136,6 +136,18 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidGlucoseLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidDateKey(data.dateKey) &&
+             data.valueMgDl is int && data.valueMgDl >= 20 && data.valueMgDl <= 600 &&
+             data.moment in ['FASTING', 'PRE_MEAL', 'POST_MEAL', 'GENERAL'] &&
+             data.timeLabel is string && data.timeLabel.size() >= 1 && data.timeLabel.size() <= 16 &&
+             data.note is string && data.note.size() <= 120 &&
+             data.timestampMs is int && data.timestampMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -282,6 +294,23 @@ service cloud.firestore {
                          isValidAchievement(incoming(), userId, badgeId);
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(badgeId);
+      }
+
+      match /glucoseLogs/{logId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow create: if isOwner(userId) && isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'valueMgDl', 'moment',
+                           'timeLabel', 'note', 'timestampMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'valueMgDl', 'moment',
+                           'timeLabel', 'note', 'timestampMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidGlucoseLog(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
       }
     }
   }

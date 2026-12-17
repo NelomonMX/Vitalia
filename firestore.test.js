@@ -282,4 +282,38 @@ test("ShoppingItems, CustomRecipes, and RehabLogs enforce ownership & schema", a
       updatedAt: now,
     })
   );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("glucoseLogs").doc("gluc_1").set({
+      userId: ALICE_UID,
+      dateKey: TODAY_KEY,
+      valueMgDl: 112,
+      moment: "FASTING",
+      timeLabel: "08:15",
+      note: "Antes de desayunar",
+      timestampMs: Date.now() - 5000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("glucoseLogs").doc("gluc_1").delete()
+  );
+
+  // Reject out-of-range glucose or cross-user read
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("glucoseLogs").doc("gluc_bad").set({
+      userId: ALICE_UID,
+      dateKey: TODAY_KEY,
+      valueMgDl: 950,
+      moment: "GENERAL",
+      timeLabel: "09:00",
+      note: "",
+      timestampMs: Date.now(),
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("glucoseLogs").get());
 });

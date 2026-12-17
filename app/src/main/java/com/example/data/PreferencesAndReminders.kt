@@ -42,7 +42,8 @@ data class UserPreferencesState(
     val workoutMinute: Int = 0,
     val cachedWaterRemainingMl: Int = 2500,
     val cachedGoalLabel: String = "Control Glucémico",
-    val isGuestMode: Boolean = false
+    val isGuestMode: Boolean = false,
+    val coachPersona: CoachPersonaSettings = CoachPersonaSettings()
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -62,9 +63,14 @@ class PreferencesRepository(private val context: Context) {
         val LAST_WELCOME_UID = stringPreferencesKey("last_welcome_uid")
         val LAST_WELCOME_DATE = stringPreferencesKey("last_welcome_date")
         val LOCAL_GUEST_JSON = stringPreferencesKey("local_guest_json")
+        val COACH_STYLE = stringPreferencesKey("coach_style")
+        val COACH_INCLUDE_TARGETS = booleanPreferencesKey("coach_include_targets")
+        val COACH_CUSTOM_OBJECTIVES = stringPreferencesKey("coach_custom_objectives")
+        val COACH_EXTRA_NOTES = stringPreferencesKey("coach_extra_notes")
     }
 
     val preferencesFlow: Flow<UserPreferencesState> = context.vitaliaPrefs.data.map { prefs ->
+        val style = CoachSupportStyle.fromRaw(prefs[Keys.COACH_STYLE])
         UserPreferencesState(
             themeMode = ThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
             waterReminderEnabled = prefs[Keys.WATER_ENABLED] ?: true,
@@ -74,8 +80,23 @@ class PreferencesRepository(private val context: Context) {
             workoutMinute = prefs[Keys.WORKOUT_MINUTE] ?: 0,
             cachedWaterRemainingMl = prefs[Keys.WATER_REMAINING_ML] ?: 2500,
             cachedGoalLabel = prefs[Keys.GOAL_LABEL] ?: "Control Glucémico",
-            isGuestMode = prefs[Keys.GUEST_MODE_ENABLED] ?: false
+            isGuestMode = prefs[Keys.GUEST_MODE_ENABLED] ?: false,
+            coachPersona = CoachPersonaSettings(
+                style = style,
+                includeDailyTargets = prefs[Keys.COACH_INCLUDE_TARGETS] ?: true,
+                customObjectives = prefs[Keys.COACH_CUSTOM_OBJECTIVES] ?: style.defaultObjectives,
+                customExtraNotes = prefs[Keys.COACH_EXTRA_NOTES].orEmpty()
+            )
         )
+    }
+
+    suspend fun updateCoachPersona(settings: CoachPersonaSettings) {
+        context.vitaliaPrefs.edit {
+            it[Keys.COACH_STYLE] = settings.style.name
+            it[Keys.COACH_INCLUDE_TARGETS] = settings.includeDailyTargets
+            it[Keys.COACH_CUSTOM_OBJECTIVES] = settings.customObjectives.trim().take(1200)
+            it[Keys.COACH_EXTRA_NOTES] = settings.customExtraNotes.trim().take(500)
+        }
     }
 
     suspend fun setGuestMode(enabled: Boolean) {

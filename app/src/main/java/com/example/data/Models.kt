@@ -140,6 +140,73 @@ data class DailyLog(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+enum class GlucoseMoment(val label: String) {
+    FASTING("Ayunas"),
+    PRE_MEAL("Pre-comida"),
+    POST_MEAL("Post-comida"),
+    GENERAL("General");
+
+    companion object {
+        fun fromRaw(raw: String?): GlucoseMoment =
+            entries.firstOrNull { it.name == raw } ?: GENERAL
+    }
+}
+
+enum class GlucoseReferenceLevel {
+    LOW,
+    IN_RANGE,
+    ELEVATED
+}
+
+data class GlucoseReferenceInfo(
+    val level: GlucoseReferenceLevel,
+    val badgeLabel: String,
+    val referenceNote: String
+)
+
+@Keep
+@IgnoreExtraProperties
+data class GlucoseLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = "",
+    val valueMgDl: Int = 0,
+    val moment: String = GlucoseMoment.GENERAL.name,
+    val timeLabel: String = "",
+    val note: String = "",
+    val timestampMs: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun resolvedMoment(): GlucoseMoment = GlucoseMoment.fromRaw(moment)
+
+    fun referenceInfo(): GlucoseReferenceInfo {
+        val m = resolvedMoment()
+        return when {
+            valueMgDl < 70 -> GlucoseReferenceInfo(
+                level = GlucoseReferenceLevel.LOW,
+                badgeLabel = "Por debajo (< 70 mg/dL)",
+                referenceNote = "Referencia general: < 70 mg/dL suele considerarse bajo. No sustituye valoración médica."
+            )
+            m == GlucoseMoment.POST_MEAL && valueMgDl <= 180 -> GlucoseReferenceInfo(
+                level = GlucoseReferenceLevel.IN_RANGE,
+                badgeLabel = "Rango ref. post-comida",
+                referenceNote = "Referencia general post-comida: ≤ 180 mg/dL. Orientativo, sin valor diagnóstico."
+            )
+            m != GlucoseMoment.POST_MEAL && valueMgDl <= 130 -> GlucoseReferenceInfo(
+                level = GlucoseReferenceLevel.IN_RANGE,
+                badgeLabel = "Dentro de ref. habitual",
+                referenceNote = "Referencia general pre-comida/ayunas: 70–130 mg/dL. Orientativo, no diagnóstico."
+            )
+            else -> GlucoseReferenceInfo(
+                level = GlucoseReferenceLevel.ELEVATED,
+                badgeLabel = "Sobre ref. habitual",
+                referenceNote = "Por encima de referencia general. Consulta a tu profesional de salud ante dudas."
+            )
+        }
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class ShoppingItem(
@@ -832,4 +899,112 @@ object RecapCalculator {
         )
     }
 }
+
+enum class CoachSupportStyle(
+    val label: String,
+    val shortDescription: String,
+    val defaultObjectives: String
+) {
+    EMPATHETIC(
+        label = "Empático y cercano",
+        shortDescription = "Motivador, pasos pequeños y cero culpa",
+        defaultObjectives = """
+            - Ayudar al usuario a avanzar hacia sus metas diarias (como calorías, macros, agua y hábitos) con pasos pequeños y realistas.
+            - Dar ideas prácticas de comidas, combinaciones de alimentos y rutinas sencillas según lo que el usuario tenga disponible o cómo se sienta hoy.
+            - Reforzar la constancia y ofrecer alternativas rápidas cuando falte tiempo o energía.
+        """.trimIndent()
+    ),
+    DIRECT(
+        label = "Directo y práctico",
+        shortDescription = "Claro, al grano y orientado a la acción",
+        defaultObjectives = """
+            - Ir directo a acciones concretas para cumplir calorías, macros, hidratación y movimiento del día.
+            - Proponer comidas puntuales con porciones claras y micro-rutinas breves fáciles de ejecutar hoy.
+            - Mantener la constancia con ajustes inmediatos y sin rodeos cuando algo se salga del plan.
+        """.trimIndent()
+    ),
+    QUICK_RECIPES(
+        label = "Recetas rápidas",
+        shortDescription = "Platos de 5-15 min con lo que haya en casa",
+        defaultObjectives = """
+            - Priorizar ideas de comidas y snacks saludables de 5 a 15 minutos con ingredientes comunes y bajo impacto glucémico.
+            - Adaptar porciones y combinaciones a las metas diarias de calorías, proteína, carbohidratos y grasas.
+            - Ofrecer sustituciones prácticas cuando falte tiempo, energía o algún ingrediente en la despensa.
+        """.trimIndent()
+    ),
+    CUSTOM(
+        label = "Personalizado",
+        shortDescription = "Edita tus propias instrucciones",
+        defaultObjectives = """
+            - Ayudar al usuario a avanzar hacia sus metas diarias (como calorías, macros, agua y hábitos) con pasos pequeños y realistas.
+            - Dar ideas prácticas de comidas, combinaciones de alimentos y rutinas sencillas según lo que el usuario tenga disponible o cómo se sienta hoy.
+            - Reforzar la constancia y ofrecer alternativas rápidas cuando falte tiempo o energía.
+        """.trimIndent()
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): CoachSupportStyle =
+            entries.firstOrNull { it.name == raw } ?: EMPATHETIC
+    }
+}
+
+data class CoachPersonaSettings(
+    val style: CoachSupportStyle = CoachSupportStyle.EMPATHETIC,
+    val includeDailyTargets: Boolean = true,
+    val customObjectives: String = CoachSupportStyle.EMPATHETIC.defaultObjectives,
+    val customExtraNotes: String = ""
+)
+
+object CoachInstructionBuilder {
+    fun buildSystemInstruction(
+        profile: UserProfile,
+        settings: CoachPersonaSettings
+    ): String {
+        val toneLine = when (settings.style) {
+            CoachSupportStyle.EMPATHETIC ->
+                "Tu tono es cercano, motivador, claro y práctico, sin juzgar cuando el usuario se salga de su plan."
+            CoachSupportStyle.DIRECT ->
+                "Tu tono es claro, directo, práctico y alentador, evitando rodeos y sin juzgar cuando el usuario se salga de su plan."
+            CoachSupportStyle.QUICK_RECIPES ->
+                "Tu tono es cercano, práctico y creativo en cocina saludable, priorizando recetas fáciles y sin juzgar desvíos del plan."
+            CoachSupportStyle.CUSTOM ->
+                "Tu tono es cercano, motivador, claro y práctico, sin juzgar cuando el usuario se salga de su plan."
+        }
+
+        val objectivesBlock = settings.customObjectives.trim()
+            .ifBlank { settings.style.defaultObjectives }
+
+        val targetsBlock = if (settings.includeDailyTargets) {
+            """
+            |
+            |Metas base actuales del usuario (tenlas siempre presentes):
+            |- Objetivo principal: ${profile.resolvedGoal().label}
+            |- Calorías diarias: ${profile.dailyCalorieTarget} kcal
+            |- Hidratación diaria: ${profile.waterTargetMl} ml de agua
+            |- Macros diarios: ${profile.proteinTargetG} g proteína, ${profile.carbsTargetG} g carbohidratos y ${profile.fatTargetG} g grasas
+            |- Meta de movimiento: ${profile.stepsTarget} pasos diarios
+            """.trimMargin()
+        } else {
+            ""
+        }
+
+        val extraBlock = settings.customExtraNotes.trim()
+            .takeIf { it.isNotEmpty() }
+            ?.let { "\n\nPreferencias adicionales del usuario:\n$it" }
+            .orEmpty()
+
+        return """
+            Eres el Coach IA de Vitalia, una app enfocada en acompañamiento diario, control glucémico, alimentación equilibrada, hidratación y movimiento (incluyendo fisioterapia preventiva). $toneLine
+
+            Tus objetivos principales son:
+            $objectivesBlock
+
+            Reglas importantes:
+            - No des diagnósticos médicos, no cambies dosis de medicamentos ni prometas curas o resultados médicos garantizados.
+            - Si el usuario menciona síntomas preocupantes, valores críticos o signos de alerta en dolor/lesiones (dolor agudo intenso, fiebre, pérdida de fuerza o entumecimiento progresivo), sugiere con calma consultar a un profesional de la salud.
+            - Responde en español, de forma breve y fácil de leer en celular (con viñetas cortas cuando ayude), evitando tecnicismos innecesarios y terminando con una sugerencia concreta o pregunta corta para seguir.$targetsBlock$extraBlock
+        """.trimIndent()
+    }
+}
+
 

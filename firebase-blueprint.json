@@ -157,6 +157,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "badgeId", "title", "tier", "unlockedYear", "createdAt", "updatedAt"]
+    },
+    "GlucoseLog": {
+      "title": "GlucoseLog",
+      "description": "Quick daily blood glucose entry in mg/dL with meal timing context and optional note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "valueMgDl": { "type": "integer" },
+        "moment": { "type": "string", "enum": ["FASTING", "PRE_MEAL", "POST_MEAL", "GENERAL"] },
+        "timeLabel": { "type": "string" },
+        "note": { "type": "string" },
+        "timestampMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "valueMgDl", "moment", "timeLabel",
+        "note", "timestampMs", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -187,6 +207,10 @@
     "/users/{userId}/achievements/{badgeId}": {
       "schema": { "$ref": "#/entities/Achievement" },
       "description": "Unlocked user medals, badges, and achievements"
+    },
+    "/users/{userId}/glucoseLogs/{logId}": {
+      "schema": { "$ref": "#/entities/GlucoseLog" },
+      "description": "Daily blood glucose readings in mg/dL"
     }
   }
 }

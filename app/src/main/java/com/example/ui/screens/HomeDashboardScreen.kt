@@ -71,11 +71,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.GlucoseMoment
 import com.example.data.HealthConnectAvailability
 import com.example.data.HealthSyncSnapshot
 import com.example.data.MealSlot
 import com.example.ui.VitaliaDashboardData
 import com.example.ui.components.CalorieArcRing
+import com.example.ui.components.HydrationGlucoseCard
 import com.example.ui.components.MacroBadge
 import com.example.ui.components.MacroProgressRow
 import com.example.ui.components.VitaliaSearchBar
@@ -101,7 +103,11 @@ fun HomeDashboardScreen(
     onInviteFriendsShare: () -> Unit,
     onInviteFromContacts: () -> Unit,
     onRequestLinkGoogle: () -> Unit,
+    lastWaterAddedDelta: Int?,
     onAdjustWater: (Int) -> Unit,
+    onUndoWater: () -> Unit,
+    onAddGlucose: (Int, GlucoseMoment, String, String) -> Unit,
+    onDeleteGlucose: (String) -> Unit,
     onAddManualMeal: (String, MealSlot, Int, Int, Int, Int) -> Unit,
     onDeleteMeal: (String) -> Unit,
     onSyncHealthConnect: () -> Unit,
@@ -441,91 +447,19 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Hydration & Google Fit / Steps Row
+            // Hydration & Quick Glucose Control Card
             item {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.WaterDrop,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.padding(8.dp).size(20.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Hidratación Diaria",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${data.todayWaterMl} / ${profile.waterTargetMl} ml",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.tertiary
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${((data.todayWaterMl.toFloat() / profile.waterTargetMl.coerceAtLeast(1)) * 100).toInt().coerceAtMost(100)}%",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-
-                        LinearProgressIndicator(
-                            progress = {
-                                (data.todayWaterMl.toFloat() / profile.waterTargetMl.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            },
-                            color = MaterialTheme.colorScheme.tertiary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(CircleShape)
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = { onAdjustWater(250) },
-                                modifier = Modifier.weight(1f).testTag("add_water_250")
-                            ) {
-                                Text("+250 ml")
-                            }
-                            FilledTonalButton(
-                                onClick = { onAdjustWater(500) },
-                                modifier = Modifier.weight(1f).testTag("add_water_500")
-                            ) {
-                                Text("+500 ml")
-                            }
-                            OutlinedButton(
-                                onClick = { onAdjustWater(-250) },
-                                modifier = Modifier.weight(0.8f)
-                            ) {
-                                Text("-250")
-                            }
-                        }
-                    }
-                }
+                HydrationGlucoseCard(
+                    todayWaterMl = data.todayWaterMl,
+                    waterTargetMl = profile.waterTargetMl,
+                    lastWaterAddedDelta = lastWaterAddedDelta,
+                    todayGlucoseLogs = data.todayGlucoseLogs,
+                    latestTodayGlucose = data.latestTodayGlucose,
+                    onAddWater = onAdjustWater,
+                    onUndoWater = onUndoWater,
+                    onAddGlucose = onAddGlucose,
+                    onDeleteGlucose = onDeleteGlucose
+                )
             }
 
             // Google Fit / Health Connect Steps Sync Card

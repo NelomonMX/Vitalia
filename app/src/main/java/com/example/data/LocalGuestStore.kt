@@ -24,7 +24,8 @@ data class LocalGuestSnapshot(
     val shoppingItems: List<ShoppingItem> = emptyList(),
     val customRecipes: List<CustomRecipe> = emptyList(),
     val rehabLogs: List<RehabLog> = emptyList(),
-    val achievements: List<AchievementRecord> = emptyList()
+    val achievements: List<AchievementRecord> = emptyList(),
+    val glucoseLogs: List<GlucoseLog> = emptyList()
 )
 
 class LocalGuestStore(private val preferencesRepository: PreferencesRepository) {
@@ -165,6 +166,20 @@ class LocalGuestStore(private val preferencesRepository: PreferencesRepository) 
             }
         })
 
+        root.put("glucoseLogs", JSONArray().apply {
+            snap.glucoseLogs.forEach { g ->
+                put(JSONObject().apply {
+                    put("id", g.id)
+                    put("dateKey", g.dateKey)
+                    put("valueMgDl", g.valueMgDl)
+                    put("moment", g.moment)
+                    put("timeLabel", g.timeLabel)
+                    put("note", g.note)
+                    put("timestampMs", g.timestampMs)
+                })
+            }
+        })
+
         return root.toString()
     }
 
@@ -295,6 +310,21 @@ class LocalGuestStore(private val preferencesRepository: PreferencesRepository) 
             )
         }
 
+        val glucArr = root.optJSONArray("glucoseLogs") ?: JSONArray()
+        val glucoseLogs = (0 until glucArr.length()).map { i ->
+            val o = glucArr.getJSONObject(i)
+            GlucoseLog(
+                id = o.optString("id"),
+                userId = "guest_local",
+                dateKey = o.optString("dateKey"),
+                valueMgDl = o.optInt("valueMgDl"),
+                moment = o.optString("moment", GlucoseMoment.GENERAL.name),
+                timeLabel = o.optString("timeLabel"),
+                note = o.optString("note"),
+                timestampMs = o.optLong("timestampMs", 0L)
+            )
+        }
+
         return LocalGuestSnapshot(
             profile = profile,
             meals = meals,
@@ -302,7 +332,8 @@ class LocalGuestStore(private val preferencesRepository: PreferencesRepository) 
             shoppingItems = shopping,
             customRecipes = recipes,
             rehabLogs = rehabs,
-            achievements = achievements
+            achievements = achievements,
+            glucoseLogs = glucoseLogs
         )
     }
 }
